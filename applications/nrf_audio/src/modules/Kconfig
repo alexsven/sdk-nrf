@@ -26,6 +26,7 @@ config NRF_AUDIO_USBD_VID
 
 config NRF_AUDIO_USBD_PRODUCT
 	string
+	default "Multichannel Auracast" if NRF_AUDIO_MULTICHANNEL_AURACAST
 	default "nRF5340 USB Audio"
 
 config NRF_AUDIO_USBD_MANUFACTURER
