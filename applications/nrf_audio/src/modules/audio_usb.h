@@ -19,21 +19,23 @@
 #include <zephyr/kernel.h>
 #include <zephyr/usb/usbd.h>
 
-#if (CONFIG_NRF_AUDIO_SOURCE_USB && !CONFIG_NRF_AUDIO_SAMPLE_RATE_48000_HZ)
-#if (MAX(CONFIG_NRF_AUDIO_INPUT_CHANNELS, CONFIG_NRF_AUDIO_OUTPUT_CHANNELS) != 2)
-/* Only 48kHz stereo is supported when using USB */
-#error USB only supports 48kHz stereo
-#endif /* (MAX(CONFIG_NRF_AUDIO_INPUT_CHANNELS, CONFIG_NRF_AUDIO_OUTPUT_CHANNELS) != 2) */
-#endif /* (CONFIG_NRF_AUDIO_SOURCE_USB && !CONFIG_NRF_AUDIO_SAMPLE_RATE_48000_HZ) */
+#if defined(CONFIG_NRF_AUDIO_SOURCE_USB)
+BUILD_ASSERT(CONFIG_NRF_AUDIO_SAMPLE_RATE_HZ == 48000, "USB requires 48 kHz PCM");
+BUILD_ASSERT(CONFIG_NRF_AUDIO_BIT_DEPTH_BITS == 16, "USB requires 16-bit PCM");
+BUILD_ASSERT(CONFIG_NRF_AUDIO_INPUT_CHANNELS <= 2 ||
+		     (IS_ENABLED(CONFIG_NRF_AUDIO_MULTICHANNEL_AURACAST) &&
+		      CONFIG_NRF_AUDIO_INPUT_CHANNELS == 4),
+	     "USB playback requires two channels, or four for multichannel Auracast");
+BUILD_ASSERT(CONFIG_NRF_AUDIO_OUTPUT_CHANNELS <= 2, "USB capture supports up to stereo");
+#endif
 
 #define USB_1MS_BLOCKS_NUM_MAX                                                                     \
 	((CONFIG_NRF_AUDIO_FRAME_DURATION_US / USEC_PER_MSEC) +                                    \
 	 (CONFIG_NRF_AUDIO_FRAME_DURATION_US % USEC_PER_MSEC ? 1 : 0))
 #define USB_BLOCK_1MS_MONO_SIZE                                                                    \
 	(CONFIG_NRF_AUDIO_SAMPLE_RATE_HZ * CONFIG_NRF_AUDIO_BIT_DEPTH_OCTETS / MSEC_PER_SEC)
-#define USB_BLOCK_MULTI_CHAN_1MS_SIZE                                                              \
-	(USB_BLOCK_1MS_MONO_SIZE *                                                                 \
-	 MAX(CONFIG_NRF_AUDIO_INPUT_CHANNELS, CONFIG_NRF_AUDIO_OUTPUT_CHANNELS))
+#define USB_RX_BLOCK_1MS_SIZE (USB_BLOCK_1MS_MONO_SIZE * MAX(2, CONFIG_NRF_AUDIO_INPUT_CHANNELS))
+#define USB_TX_BLOCK_1MS_SIZE (USB_BLOCK_1MS_MONO_SIZE * MAX(2, CONFIG_NRF_AUDIO_OUTPUT_CHANNELS))
 
 struct usbd_context *audio_usbd_init_device(usbd_msg_cb_t msg_cb);
 
