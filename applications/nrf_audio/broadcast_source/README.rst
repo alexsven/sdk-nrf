@@ -88,8 +88,9 @@ Flash the build with ``west flash -d build-broadcast-wifi``.
 The Wi-Fi ROM patch is included in the merged image selected by the flash runner.
 
 The Wi-Fi and Bluetooth LE coexistence driver is enabled. Wi-Fi low-power mode
-is disabled to avoid delayed or bursty audio delivery. Connect the DK and PC
-to the same access point; 5 GHz Wi-Fi is recommended for the first test.
+is disabled to avoid delayed or bursty audio delivery. Connect the DK to an
+access point with internet access; 5 GHz Wi-Fi is recommended for the first
+test.
 To save a WPA2-PSK network, enter the following in the DK's RTT shell,
 substituting the SSID and passphrase locally::
 
@@ -122,9 +123,131 @@ extracted by someone with device/debug access. Shell history is disabled, but
 the passphrase is visible when entered, and ``wifi cred list`` displays saved
 passwords in plaintext. Do not share RTT transcripts containing credentials.
 Deleting an entry does not guarantee secure erasure of old flash records.
-DHCP addresses can change; configure a DHCP reservation in the router if the
+DHCP addresses can change; configure a DHCP reservation in the router if a
 sender should always use the same address.
 
+Direct NRK radio
+----------------
+
+The Wi-Fi overlay enables ``CONFIG_NRF_AUDIO_WIFI_SOURCE_NRK_MP3``. With this
+option, the DK fetches the NRK mP3 live radio station directly over HTTP,
+follows its current HTTP redirects, decodes the MP3 stream on-device, and feeds
+stereo PCM to the standard broadcast source. No PC-side sender is used.
+
+The NRK build uses these nRF7120 DK user buttons (devicetree aliases):
+
+* ``SW0`` (``sw0``): play/pause, enabling or disabling the broadcast as before.
+* ``SW2`` (``sw2``): previous station.
+* ``SW3`` (``sw3``): next station.
+
+``SW1`` is unused. Test-tone controls are not mapped in this build.
+The station list, in order, is NRK P1, P1+, P2, P3, P3 Musikk, mP3,
+Nyheter, Radio Super, Klassisk, Sami radio, Jazz, Folkemusikk, and Sport.
+These are the national streams listed at https://lyd.nrk.no/; P1 district
+variants are not included. Selection wraps at either end and starts at mP3
+after reboot. It can also be changed while paused.
+The selected name is logged. Station changes discard buffered audio and
+reconnect only the radio input, leaving the Auracast broadcast running.
+After the announcement, there is silence if the new stream is still connecting
+or prefilling.
+Rapid presses invalidate earlier selections; the stream thread handles all
+network operations and switches to the latest selection after any in-progress
+DNS/connect operation or socket read returns (receive timeout: two seconds).
+The NRK option enables native socket send/receive timeout support.
+If no MP3 audio is decoded for ten seconds, the input socket is closed and the
+stream is reopened rather than retrying receive timeouts indefinitely.
+If radio progress has stopped for at least 60 seconds despite stream retries,
+the stream thread cycles only the Wi-Fi interface so saved-network connection
+and DHCP setup can run again. This also handles a stalled data path whose
+IPv4 lease still looks valid. Recovery attempts are at least 60 seconds apart,
+including during an access-point or internet/server outage.
+These actions leave the Auracast broadcast and station selection intact and log
+the reason for recovery. Periodic CPU-load logging remains disabled.
+Automatic recovery is a safeguard, not a fix for the underlying network stalls
+or a guarantee of gap-free playback.
+
+The radio stream thread uses a 48-KiB stack for decoder scratch space and buffers.
+Decoded audio is buffered for up to one second, with a 750-ms prefill
+before playback or after an underrun, to absorb bursty internet delivery.
+The MP3 decoder retains compressed lookahead across TCP reads so partial frames
+are not discarded at packet boundaries.
+The TCP receive window is 16 KiB, backed by an enlarged packet pool.
+Application RAM is limited below the Wi-Fi shared-memory region to prevent
+audio buffers from overlapping Wi-Fi IPC.
+The current high-quality station stream is 48 kHz; other sample rates or an
+unsupported redirect scheme are reported and retried. The audio is fetched
+over plain HTTP, so the stream is not encrypted in transit.
+
+NRK describes its live streams as intended for private use and says other uses
+to create new services require its approval. Keep this experiment to private
+listening and do not redistribute the stream.
+
+Spoken station names
+^^^^^^^^^^^^^^^^^^^
+
+The NRK build announces the selected station in Norwegian Bokmal before
+playing its radio audio, including on startup or resume.
+These are synthetic eSpeak NG ``nb`` voice clips, generated offline rather than
+recordings of NRK presenters or jingles. No TTS engine, PC, or speech service
+is used during playback.
+Rapid station changes interrupt the previous announcement and start the latest
+one. Station changes while paused are announced when playback resumes.
+Network reconnections alone do not repeat announcements.
+
+``src/modules/nrk_prompts/stations.lc3.bin`` contains 13 concatenated raw
+LC3 clips (299640 bytes), indexed by the generated
+``nrk_station_prompts.h``. Each mono frame is 120 bytes: standard LC3,
+48 kHz, 10 ms, 96 kbps. Frames are duplicated to the left and right BISes.
+They pass through the existing audio queue and encoder thread without being
+decoded or re-encoded. The asset remains read-only in flash; only the current
+stereo frame is copied into an existing audio buffer.
+The fixed codec format is checked at build time and at the encoder bypass.
+The radio input connects and buffers while the announcement plays.
+
+The normal firmware build uses the checked-in assets and does not require
+speech or host codec tools. To regenerate them from the workspace root,
+install eSpeak NG on the host and build the SDK's liblc3 host tools::
+
+   make -C modules/lib/liblc3 BUILD_DIR=/tmp/nrk-lc3-build \
+     BIN_DIR=/tmp/nrk-lc3-bin elc3 dlc3
+   LD_LIBRARY_PATH=/tmp/nrk-lc3-bin \
+     python3 nrf/applications/nrf_audio/src/modules/nrk_prompts/generate.py \
+     --encoder /tmp/nrk-lc3-bin/elc3 --decoder /tmp/nrk-lc3-bin/dlc3 \
+     --preview-dir /tmp/nrk-station-previews
+
+The generator synthesizes names locally, resamples to 48 kHz, normalizes peaks
+to approximately -6 dBFS, adds silent lead-in/tail padding, encodes the clips,
+and validates their framing and decoded PCM.
+The optional preview directory contains decoded WAVs for listening, including
+``all-stations.wav``. It is not part of the firmware.
+
+CPU characterization
+---------------------
+
+The normal Wi-Fi build disables periodic CPU-load logging and omits the thread
+analyzer to avoid profiling/logging overhead during playback.
+
+Append ``broadcast_source/overlay-wifi-profile.conf`` to ``EXTRA_CONF_FILE``
+when building the Wi-Fi source to enable optional profiling.
+The UART log reports CPU load in five-second windows and thread analyzer
+snapshots every 30 seconds, including stack high-water usage.
+
+CPU load uses the architecture idle hooks and includes interrupt processing.
+Thread runtime counters use the system clock, which continues during sleep;
+the analyzer's printed thread percentages are cumulative since boot.
+For steady-state per-thread load, subtract successive total-cycle counters
+and divide by the sum of the cycle deltas across all threads, including idle.
+Interrupt time is attributed to the interrupted thread rather than reported
+separately. These measurements cover the application CPU, not the Wi-Fi
+firmware cores, and include profiling overhead.
+Exclude connection startup and rebuffering windows when characterizing normal
+playback. Omit the profiling fragment for the normal build.
+
+PC-to-DK UDP input
+------------------
+
+To use the existing Windows loopback sender instead, disable
+``CONFIG_NRF_AUDIO_WIFI_SOURCE_NRK_MP3`` in ``overlay-wifi.conf`` and rebuild.
 The audio receiver listens on UDP port 5004. The sender and receiver must be
 able to exchange traffic on the local network.
 

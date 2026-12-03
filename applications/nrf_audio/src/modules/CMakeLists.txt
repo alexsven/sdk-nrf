@@ -33,9 +33,17 @@ target_sources_ifdef(CONFIG_NRF_AUDIO_SOURCE_I2S app PRIVATE
   audio_i2s.c
 )
 
-target_sources_ifdef(CONFIG_NRF_AUDIO_SOURCE_WIFI app PRIVATE
-  audio_wifi.c
-)
+if(CONFIG_NRF_AUDIO_SOURCE_WIFI)
+  if(CONFIG_NRF_AUDIO_WIFI_SOURCE_NRK_MP3)
+    target_sources(app PRIVATE audio_nrk_radio.c)
+    generate_inc_file_for_target(app
+      ${CMAKE_CURRENT_SOURCE_DIR}/nrk_prompts/stations.lc3.bin
+      ${ZEPHYR_BINARY_DIR}/include/generated/nrk_station_prompts.inc
+    )
+  else()
+    target_sources(app PRIVATE audio_wifi.c)
+  endif()
+endif()
 
 target_sources_ifdef(CONFIG_NRF_AUDIO_CS47L63_DRIVER app PRIVATE
   hw_codec.c

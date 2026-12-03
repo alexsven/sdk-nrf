@@ -379,13 +379,8 @@ static bool bis_per_subgroup_parse(const struct bt_bap_base_subgroup_bis *bis, v
 		return true;
 	}
 
-<<<<<<< HEAD
-	if (POPCOUNT(bis_index_bitfield) >= CONFIG_NRF_AUDIO_BT_CONCURRENT_RX_STREAMS_MAX) {
-		LOG_DBG("Maximum number of BISes reached, ignoring BIS index %d", bis->index);
-=======
 	available_bises[context->subgroup] = BIT(bis->index - 1);
 	if (context->subgroup != requested_subgroup) {
->>>>>>> 7fe4c8bdf2 (applications: nrf_audio: Cycle broadcast sink programmes)
 		return true;
 	}
 

@@ -1,5 +1,14 @@
 mainmenu "Wi-Fi audio input test"
 
+config NRF_AUDIO_TEST_NRK_RADIO
+	bool "Test the direct NRK radio input"
+	select NET_CONTEXT_RCVTIMEO
+	select NET_CONTEXT_SNDTIMEO
+
+config NRF_AUDIO_BITRATE_BROADCAST_SRC
+	int
+	default 96000
+
 config NRF_AUDIO_SAMPLE_RATE_HZ
 	int
 	default 48000

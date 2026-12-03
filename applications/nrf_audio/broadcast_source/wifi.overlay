@@ -5,3 +5,8 @@
  */
 
 #include <vendor/nordic/wifi/nrf7120_wifi_patch_0_1_0.dtsi>
+
+/* Wi-Fi IPC uses SRAM starting at 0x200c0000. */
+&cpuapp_sram_app {
+	reg = <0x60 0xbffa0>;
+};

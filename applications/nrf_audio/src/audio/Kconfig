@@ -179,8 +179,18 @@ config NRF_AUDIO_SOURCE_WIFI
 	bool "Wi-Fi as audio source"
 	depends on BOARD_NRF7120DK
 	help
-	  Receive stereo PCM over the network for the broadcast source.
+	  Receive audio over Wi-Fi for the broadcast source.
 endchoice
+
+config NRF_AUDIO_WIFI_SOURCE_NRK_MP3
+	bool "Stream NRK radio directly over Wi-Fi"
+	depends on NRF_AUDIO_SOURCE_WIFI
+	select NET_CONTEXT_RCVTIMEO
+	select NET_CONTEXT_SNDTIMEO
+	help
+	  Receive NRK live radio over HTTP and decode MP3 on-device.
+	  Start at NRK mP3; buttons select other stations on the broadcast source.
+	  The stream must provide 48 kHz audio.
 
 choice NRF_AUDIO_DEVICE_LOCATION_WHEN_TO_SET
 	prompt "Audio device location assignment"

@@ -18,7 +18,9 @@
 #include "audio_i2s.h"
 #include "hw_codec.h"
 #include "audio_usb.h"
-#if defined(CONFIG_NRF_AUDIO_SOURCE_WIFI)
+#if defined(CONFIG_NRF_AUDIO_WIFI_SOURCE_NRK_MP3)
+#include "audio_nrk_radio.h"
+#elif defined(CONFIG_NRF_AUDIO_SOURCE_WIFI)
 #include "audio_wifi.h"
 #endif
 #include "streamctrl.h"
@@ -217,6 +219,26 @@ static void encoder_thread(void *arg1, void *arg2, void *arg3)
 #endif
 
 		if (likely(sw_codec_cfg.initialized && sw_codec_cfg.encoder.enabled)) {
+			struct audio_metadata *meta_in = net_buf_user_data(audio_frame_in);
+
+#if defined(CONFIG_NRF_AUDIO_WIFI_SOURCE_NRK_MP3)
+			if (meta_in->data_coding == LC3) {
+				if (meta_in->sample_rate_hz != sw_codec_cfg.encoder.sample_rate_hz ||
+				    meta_in->bitrate_bps != sw_codec_cfg.encoder.bitrate ||
+				    meta_in->data_len_us != CONFIG_NRF_AUDIO_FRAME_DURATION_US ||
+				    meta_in->bytes_per_location !=
+					    (sw_codec_cfg.encoder.bitrate *
+					     CONFIG_NRF_AUDIO_FRAME_DURATION_US) / 8000000 ||
+				    meta_in->locations != sw_codec_cfg.encoder.audio_loc ||
+				    meta_in->interleaved ||
+				    audio_frame_in->len != 2 * meta_in->bytes_per_location) {
+					LOG_ERR("NRK announcement does not match broadcast codec");
+				} else {
+					audio_frame_out = net_buf_ref(audio_frame_in);
+				}
+				goto frame_complete;
+			}
+#endif
 			audio_frame_out = net_buf_alloc(&audio_q_enc_pool, K_NO_WAIT);
 
 			if (unlikely(audio_frame_out == NULL)) {
@@ -227,7 +249,6 @@ static void encoder_thread(void *arg1, void *arg2, void *arg3)
 
 			/* Configure the meta data */
 			struct audio_metadata *meta_out = net_buf_user_data(audio_frame_out);
-			struct audio_metadata *meta_in = net_buf_user_data(audio_frame_in);
 
 			/* Bulk copy metadata for speed optimization, needs to be changed if
 			 * user_data changes to contain structs
@@ -278,6 +299,9 @@ static void encoder_thread(void *arg1, void *arg2, void *arg3)
 			LOG_INF_RATELIMIT("Encoder not initialized or enabled, data dropped");
 		}
 
+#if defined(CONFIG_NRF_AUDIO_WIFI_SOURCE_NRK_MP3)
+frame_complete:
+#endif
 		net_buf_unref(audio_frame_in);
 
 		/* Print block usage - reduced overhead */
@@ -601,6 +625,9 @@ void audio_system_start(void)
 #if ((CONFIG_NRF_AUDIO_SOURCE_USB) && (CONFIG_NRF_AUDIO_DEV == GATEWAY))
 	ret = audio_usb_start(&audio_q_out, &audio_q_in);
 	ERR_CHK(ret);
+#elif defined(CONFIG_NRF_AUDIO_WIFI_SOURCE_NRK_MP3)
+	ret = audio_nrk_radio_start(&audio_q_in);
+	ERR_CHK(ret);
 #elif defined(CONFIG_NRF_AUDIO_SOURCE_WIFI)
 	ret = audio_wifi_start(&audio_q_in);
 	ERR_CHK(ret);
@@ -628,6 +655,8 @@ void audio_system_stop(void)
 
 #if ((CONFIG_NRF_AUDIO_DEV == GATEWAY) && CONFIG_NRF_AUDIO_SOURCE_USB)
 	audio_usb_stop();
+#elif defined(CONFIG_NRF_AUDIO_WIFI_SOURCE_NRK_MP3)
+	audio_nrk_radio_stop();
 #elif defined(CONFIG_NRF_AUDIO_SOURCE_WIFI)
 	audio_wifi_stop();
 #else
@@ -690,6 +719,12 @@ int audio_system_init(void)
 	ret = audio_usb_init(host_in, host_out);
 	if (ret) {
 		LOG_ERR("Failed to initialize USB: %d", ret);
+		return ret;
+	}
+#elif defined(CONFIG_NRF_AUDIO_WIFI_SOURCE_NRK_MP3)
+	ret = audio_nrk_radio_init();
+	if (ret) {
+		LOG_ERR("Failed to initialize NRK radio: %d", ret);
 		return ret;
 	}
 #elif defined(CONFIG_NRF_AUDIO_SOURCE_WIFI)

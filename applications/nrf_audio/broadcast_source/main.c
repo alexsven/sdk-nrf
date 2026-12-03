@@ -19,6 +19,12 @@
 #include "button_assignments.h"
 #include "macros_common.h"
 #include "audio_system.h"
+#if defined(CONFIG_NRF_AUDIO_WIFI_SOURCE_NRK_MP3)
+#include "audio_nrk_radio.h"
+#define BROADCAST_PLAY_PAUSE_BUTTON DT_GPIO_PIN(DT_ALIAS(sw0), gpios)
+#else
+#define BROADCAST_PLAY_PAUSE_BUTTON BUTTON_PLAY_PAUSE
+#endif
 #include "bt_mgmt.h"
 #include "fw_info_app.h"
 
@@ -139,7 +145,7 @@ static void button_msg_sub_thread(void)
 		}
 
 		switch (msg.button_pin) {
-		case BUTTON_PLAY_PAUSE:
+		case BROADCAST_PLAY_PAUSE_BUTTON:
 			if (strm_state == STATE_STREAMING) {
 				ret = broadcast_source_stop(0);
 				if (ret) {
@@ -156,6 +162,21 @@ static void button_msg_sub_thread(void)
 
 			break;
 
+#if defined(CONFIG_NRF_AUDIO_WIFI_SOURCE_NRK_MP3)
+		case DT_GPIO_PIN(DT_ALIAS(sw2), gpios):
+			ret = audio_nrk_radio_station_step(-1);
+			if (ret) {
+				LOG_WRN("Failed to select previous station: %d", ret);
+			}
+			break;
+
+		case DT_GPIO_PIN(DT_ALIAS(sw3), gpios):
+			ret = audio_nrk_radio_station_step(1);
+			if (ret) {
+				LOG_WRN("Failed to select next station: %d", ret);
+			}
+			break;
+#else
 		case BUTTON_4:
 			if (IS_ENABLED(CONFIG_NRF_AUDIO_TEST_TONE)) {
 				if (strm_state != STATE_STREAMING) {
@@ -172,6 +193,7 @@ static void button_msg_sub_thread(void)
 			}
 
 			break;
+#endif
 
 		default:
 			LOG_WRN("Unexpected/unhandled button id: %d", msg.button_pin);

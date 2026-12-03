@@ -5,3 +5,14 @@ tests:
       - native_sim/native/64
     tags:
       - nrf_audio
+  nrf_audio.wifi_input.nrk:
+    platform_allow: native_sim/native/64
+    integration_platforms:
+      - native_sim/native/64
+    extra_configs:
+      - CONFIG_NRF_AUDIO_TEST_NRK_RADIO=y
+      - CONFIG_NET_TCP=y
+      - CONFIG_DNS_RESOLVER=y
+      - CONFIG_ZTEST_STACK_SIZE=65536
+    tags:
+      - nrf_audio
